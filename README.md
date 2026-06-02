@@ -55,7 +55,7 @@ Repository must include:
 
 | § | Requirement |
 |---|-------------|
-| 2.3 | `POST /api/readings/raw` — Base64 protobuf → same pipeline as JSON |
+| 2.3 | `POST /api/readings/raw` — Base64 protobuf → same pipeline as JSON — **implemented** |
 
 ### Explicit non-goals (§6, §11)
 
@@ -228,6 +228,16 @@ kubectl exec -it "$(kubectl get pod -l app=postgres -o jsonpath='{.items[0].meta
 
 ---
 
+## Automated tests
+
+Unit tests live in `tests/MeterSystem.Tests` (xUnit, hand-written fakes, no external infra):
+
+```bash
+dotnet test tests/MeterSystem.Tests/MeterSystem.Tests.csproj
+```
+
+Coverage: request validation (meter number, empty/invalid readings, out-of-order, UTC normalization), ingest publish/reject behavior, processor→repository forwarding, and protobuf decoding of the spec's Base64 sample.
+
 ## Manual verification (idempotency & async)
 
 - [ ] Valid payload → `202`; data appears after short delay  
@@ -235,6 +245,7 @@ kubectl exec -it "$(kubectl get pod -l app=postgres -o jsonpath='{.items[0].meta
 - [ ] Timestamps reversed in `readings` → all rows stored  
 - [ ] Malformed JSON / bad types → `400`  
 - [ ] New `meter_number` → row in `meters` + readings  
+- [ ] `POST /api/readings/raw` with Base64 protobuf → same stored result as JSON  
 
 ---
 
@@ -253,11 +264,12 @@ Example sequence:
 
 ## Known gaps and next steps
 
-- Optional `POST /api/readings/raw` (protobuf) not implemented.
-- No dead-letter queue; failed messages are nack+requeue indefinitely.
-- No HTTP health/readiness probes on API or worker.
-- No automated integration tests (manual `curl` + `psql` checklist above).
+- **Minikube not yet run end-to-end here** — Minikube isn't installed in the dev environment; manifests/`deploy.sh` are complete and the solution builds, but the live E2E run on the cluster is pending. Next: `minikube start --driver=docker` then `bash deploy.sh`.
+- No dead-letter queue; failed messages are nack+requeue indefinitely. Next: DLQ with retry limit.
+- Health/readiness probes exist on the **API**; the worker has no HTTP health (no web server). Next: lightweight worker liveness signal.
+- Unit tests cover the application logic; no automated **integration** test against real RabbitMQ/Postgres yet (manual `curl` + `psql` checklist above). Next: Testcontainers-based integration test.
 - RabbitMQ/Postgres K8s volumes are ephemeral (acceptable per brief).
+- Projects target **.NET 8 (LTS)** rather than the scaffolded .NET 10, so they build/deploy on the installed SDK.
 
 ---
 
