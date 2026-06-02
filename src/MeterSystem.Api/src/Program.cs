@@ -1,17 +1,18 @@
-var builder = WebApplication.CreateBuilder(args);
+using MeterSystem.Api.Application;
+using MeterSystem.Api.Extensions;
+using MeterSystem.Shared.Models;
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddMeterSystemApi(builder.Configuration);
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
+app.MapPost("/api/readings", async (ReadingsRequest? request, IngestReadingsService ingest, CancellationToken cancellationToken) =>
 {
-    app.MapOpenApi();
-}
-
-app.UseHttpsRedirection();
+    var result = await ingest.IngestAsync(request, cancellationToken);
+    return result.IsValid
+        ? Results.Accepted()
+        : Results.BadRequest(new { error = result.Error });
+});
 
 app.Run();
