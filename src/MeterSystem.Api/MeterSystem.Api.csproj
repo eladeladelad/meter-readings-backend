@@ -7,7 +7,13 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="Google.Protobuf" Version="3.28.3" />
+        <PackageReference Include="Grpc.Tools" Version="2.67.0" PrivateAssets="All" />
         <PackageReference Include="RabbitMQ.Client" Version="7.1.2" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Protobuf Include="Protos\meter_data.proto" GrpcServices="None" />
     </ItemGroup>
 
     <ItemGroup>

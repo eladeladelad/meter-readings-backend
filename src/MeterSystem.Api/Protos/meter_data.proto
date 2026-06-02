@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "MeterSystem.Api.Protos";
+
+// Wire-compatible representation of the edition 2023 schema in Instructions §2.3.3.
+// proto3 is used for stable Grpc.Tools codegen; the binary layout is identical
+// for these field types, so the provided Base64 sample decodes the same.
+message MeterData {
+  message MeterReading {
+    google.protobuf.Timestamp timestamp = 1;
+    double value = 2;
+  }
+
+  repeated MeterReading readings = 1;
+}

@@ -15,4 +15,12 @@ app.MapPost("/api/readings", async (ReadingsRequest? request, IngestReadingsServ
         : Results.BadRequest(new { error = result.Error });
 });
 
+app.MapPost("/api/readings/raw", async (RawReadingsRequest? request, IngestRawReadingsService ingest, CancellationToken cancellationToken) =>
+{
+    var result = await ingest.IngestAsync(request, cancellationToken);
+    return result.IsValid
+        ? Results.Accepted()
+        : Results.BadRequest(new { error = result.Error });
+});
+
 app.Run();
