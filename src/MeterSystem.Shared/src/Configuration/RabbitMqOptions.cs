@@ -13,4 +13,8 @@ public sealed class RabbitMqOptions
     public string Password { get; set; } = "guest";
 
     public string QueueName { get; set; } = "meter.readings";
+
+    public string DeadLetterQueueName { get; set; } = "meter.readings.dlq";
+
+    public int MaxRetryCount { get; set; } = 3;
 }

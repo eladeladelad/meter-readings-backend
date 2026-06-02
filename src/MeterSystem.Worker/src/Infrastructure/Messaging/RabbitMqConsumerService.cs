@@ -58,11 +58,18 @@ public sealed class RabbitMqConsumerService(
             autoDelete: false,
             cancellationToken: stoppingToken);
 
+        await channel.QueueDeclareAsync(
+            queue: settings.DeadLetterQueueName,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            cancellationToken: stoppingToken);
+
         await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false, cancellationToken: stoppingToken);
 
         var consumer = new AsyncEventingBasicConsumer(channel);
         consumer.ReceivedAsync += (_, eventArgs) =>
-            HandleMessageAsync(eventArgs, channel, settings.QueueName, stoppingToken);
+            HandleMessageAsync(eventArgs, channel, settings, stoppingToken);
 
         await channel.BasicConsumeAsync(
             queue: settings.QueueName,
@@ -84,7 +91,7 @@ public sealed class RabbitMqConsumerService(
     private async Task HandleMessageAsync(
         BasicDeliverEventArgs eventArgs,
         IChannel channel,
-        string queueName,
+        RabbitMqOptions settings,
         CancellationToken stoppingToken)
     {
         try
@@ -101,8 +108,86 @@ public sealed class RabbitMqConsumerService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to process message from queue {QueueName}", queueName);
-            await channel.BasicNackAsync(eventArgs.DeliveryTag, multiple: false, requeue: true, stoppingToken);
+            var retryCount = GetRetryCount(eventArgs.BasicProperties);
+            if (retryCount >= settings.MaxRetryCount)
+            {
+                logger.LogError(
+                    ex,
+                    "Message processing failed after {RetryCount} attempts; moving to dead-letter queue {DeadLetterQueue}",
+                    retryCount,
+                    settings.DeadLetterQueueName);
+
+                var deadLetterProperties = new BasicProperties
+                {
+                    Persistent = true,
+                    Headers = new Dictionary<string, object?>
+                    {
+                        ["x-original-queue"] = settings.QueueName,
+                        ["x-retry-count"] = retryCount,
+                        ["x-error"] = ex.Message,
+                    },
+                };
+
+                await channel.BasicPublishAsync(
+                    exchange: string.Empty,
+                    routingKey: settings.DeadLetterQueueName,
+                    mandatory: false,
+                    basicProperties: deadLetterProperties,
+                    body: eventArgs.Body,
+                    cancellationToken: stoppingToken);
+
+                await channel.BasicAckAsync(eventArgs.DeliveryTag, multiple: false, stoppingToken);
+                return;
+            }
+
+            logger.LogWarning(
+                ex,
+                "Failed to process message attempt {RetryAttempt}/{MaxRetryCount}; requeueing",
+                retryCount + 1,
+                settings.MaxRetryCount);
+
+            var retryHeaders = eventArgs.BasicProperties?.Headers is null
+                ? new Dictionary<string, object?>()
+                : new Dictionary<string, object?>(eventArgs.BasicProperties.Headers);
+            retryHeaders["x-retry-count"] = retryCount + 1;
+
+            var retryProperties = new BasicProperties
+            {
+                Persistent = true,
+                Headers = retryHeaders,
+            };
+
+            await channel.BasicPublishAsync(
+                exchange: string.Empty,
+                routingKey: settings.QueueName,
+                mandatory: false,
+                basicProperties: retryProperties,
+                body: eventArgs.Body,
+                cancellationToken: stoppingToken);
+
+            await channel.BasicAckAsync(eventArgs.DeliveryTag, multiple: false, stoppingToken);
         }
+    }
+
+    private static int GetRetryCount(IReadOnlyBasicProperties? properties)
+    {
+        if (properties?.Headers is null)
+        {
+            return 0;
+        }
+
+        if (!properties.Headers.TryGetValue("x-retry-count", out var value) || value is null)
+        {
+            return 0;
+        }
+
+        return value switch
+        {
+            int i => i,
+            long l => (int)l,
+            byte b => b,
+            byte[] bytes when int.TryParse(Encoding.UTF8.GetString(bytes), out var parsed) => parsed,
+            _ => 0,
+        };
     }
 }

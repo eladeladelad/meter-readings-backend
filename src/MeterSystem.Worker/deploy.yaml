@@ -27,5 +27,9 @@ spec:
               value: guest
             - name: RabbitMq__QueueName
               value: meter.readings
+            - name: RabbitMq__DeadLetterQueueName
+              value: meter.readings.dlq
+            - name: RabbitMq__MaxRetryCount
+              value: "3"
             - name: Postgres__ConnectionString
               value: Host=postgres;Port=5432;Database=meters;Username=postgres;Password=postgres
