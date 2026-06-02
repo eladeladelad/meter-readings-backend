@@ -240,12 +240,14 @@ Coverage: request validation (meter number, empty/invalid readings, out-of-order
 
 ## Manual verification (idempotency & async)
 
-- [ ] Valid payload → `202`; data appears after short delay  
-- [ ] Same payload twice → no duplicate rows for same timestamp  
-- [ ] Timestamps reversed in `readings` → all rows stored  
-- [ ] Malformed JSON / bad types → `400`  
-- [ ] New `meter_number` → row in `meters` + readings  
-- [ ] `POST /api/readings/raw` with Base64 protobuf → same stored result as JSON  
+- [x] Valid payload → `202`; data appears after short delay  
+- [x] Same payload twice → no duplicate rows for same timestamp  
+- [x] Timestamps reversed in `readings` → all rows stored  
+- [x] Malformed JSON / bad types → `400`  
+- [x] New `meter_number` → row in `meters` + readings  
+- [x] `POST /api/readings/raw` with Base64 protobuf → same stored result as JSON  
+
+All scenarios above were verified end-to-end on Minikube (Docker driver): API → RabbitMQ → Worker → PostgreSQL.
 
 ---
 
@@ -264,7 +266,7 @@ Example sequence:
 
 ## Known gaps and next steps
 
-- **Minikube not yet run end-to-end here** — Minikube isn't installed in the dev environment; manifests/`deploy.sh` are complete and the solution builds, but the live E2E run on the cluster is pending. Next: `minikube start --driver=docker` then `bash deploy.sh`.
+- **End-to-end verified on Minikube** (Docker driver, .NET 8 images): valid/duplicate/invalid/out-of-order JSON and the Base64 protobuf path all behave as specified. On Windows the deploy steps were run directly in PowerShell (image names pinned via `ContainerRepository`); `deploy.sh` runs the same sequence on Linux/macOS.
 - No dead-letter queue; failed messages are nack+requeue indefinitely. Next: DLQ with retry limit.
 - Health/readiness probes exist on the **API**; the worker has no HTTP health (no web server). Next: lightweight worker liveness signal.
 - Unit tests cover the application logic; no automated **integration** test against real RabbitMQ/Postgres yet (manual `curl` + `psql` checklist above). Next: Testcontainers-based integration test.
