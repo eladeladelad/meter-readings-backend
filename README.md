@@ -30,7 +30,7 @@ Repository must include:
 
 - [x] **Source code** — API, Worker, Shared
 - [x] **Kubernetes manifests** — completed API/Worker deploy YAML; queue + DB as provided
-- [ ] **SQL setup** — `database/schema.sql` applied (via `deploy.sh`)
+- [x] **SQL setup** — `database/schema.sql` applied (via `deploy.sh`)
 - [x] **README** — run instructions + architecture + trade-offs (this file)
 
 ---
@@ -96,7 +96,7 @@ Repository must include:
                         └─────────────────────┘
 ```
 
-- **Domain / contracts** (`MeterSystem.Shared`): `MeterReadingMessage` (or `MeterData`) — no RabbitMQ or Npgsql references.
+- **Domain / contracts** (`MeterSystem.Shared`): `MeterReadingMessage` — no RabbitMQ or Npgsql references.
 - **Application**: orchestration only; depends on **ports** (interfaces).
 - **Infrastructure**: RabbitMQ, PostgreSQL, protobuf parser — **adapters** implementing ports.
 - **Host** (`Program.cs`): composition root — wire concrete adapters to interfaces.
@@ -108,8 +108,8 @@ Repository must include:
 | `IReadingPublisher` | API | Send accepted batch to messaging | RabbitMQ → Azure Service Bus |
 | `IReadingConsumer` / hosted consumer | Worker | Receive messages | Different client library or broker |
 | `IMeterReadingsRepository` | Worker | Ensure meter + insert readings | PostgreSQL → SQL Server |
-| `IReadingRequestValidator` | API | Format-only validation | Stricter rules later |
-| `IReadingPayloadParser` | API (optional) | JSON vs protobuf → same DTO | Raw endpoint without duplicating publish logic |
+| `IReadingMessageFactory<ReadingsRequest>` | API | Parse/validate JSON request into canonical message | Stricter rules or alternative validators |
+| `IReadingMessageFactory<RawReadingsRequest>` | API (optional) | Parse/validate Base64 protobuf into canonical message | Add new binary format without changing ingest flow |
 | `IReadingProcessor` | Worker | One method: process `MeterReadingMessage` | Used by consumer and tests |
 
 Keep interfaces **small** (Interface Segregation). One fat `IMeterService` couples everything.
@@ -118,8 +118,8 @@ Keep interfaces **small** (Interface Segregation). One fat `IMeterService` coupl
 
 | Change | Touch |
 |--------|--------|
-| New validation rules | `IReadingRequestValidator` + unit tests |
-| New endpoint (e.g. raw protobuf) | New `IReadingPayloadParser` → same `IReadingPublisher` |
+| New validation rules | Update `IReadingMessageFactory<ReadingsRequest>` + unit tests |
+| New endpoint (e.g. raw protobuf) | New `IReadingMessageFactory<TRequest>` → same generic ingest + publisher |
 | Replace RabbitMQ | New adapter for `IReadingPublisher` / consumer; handlers unchanged |
 | Replace PostgreSQL | New `IMeterReadingsRepository`; SQL inside adapter only |
 | New field on reading | Shared DTO + repository SQL + validator |
@@ -141,7 +141,7 @@ Keep interfaces **small** (Interface Segregation). One fat `IMeterService` coupl
 |---------|-----|
 | **Dependency injection** | All ports wired in `Program.cs` / extension methods |
 | **Repository** | Hide SQL/Dapper behind `IMeterReadingsRepository` |
-| **Strategy** | `IReadingPayloadParser` for JSON vs protobuf (optional §2.3) |
+| **Strategy** | `IReadingMessageFactory<TRequest>` for JSON/protobuf request mapping |
 | **Adapter** | RabbitMQ and Postgres classes implement ports |
 | **Shared contract** | Single queue message DTO in `MeterSystem.Shared` |
 
@@ -230,13 +230,13 @@ kubectl exec -it "$(kubectl get pod -l app=postgres -o jsonpath='{.items[0].meta
 
 ## Automated tests
 
-Unit tests live in `tests/MeterSystem.Tests` (xUnit, hand-written fakes, no external infra):
+Unit + integration tests live in `tests/MeterSystem.Tests` (xUnit):
 
 ```bash
 dotnet test tests/MeterSystem.Tests/MeterSystem.Tests.csproj
 ```
 
-Coverage: request validation (meter number, empty/invalid readings, out-of-order, UTC normalization), ingest publish/reject behavior, processor→repository forwarding, and protobuf decoding of the spec's Base64 sample.
+Coverage: request validation, generic ingest pipeline behavior, processor→repository forwarding, protobuf decoding of the spec Base64 sample, and end-to-end worker persistence/idempotency via Testcontainers (RabbitMQ + PostgreSQL).
 
 ## Manual verification (idempotency & async)
 
@@ -267,9 +267,9 @@ Example sequence:
 ## Known gaps and next steps
 
 - **End-to-end verified on Minikube** (Docker driver, .NET 8 images): valid/duplicate/invalid/out-of-order JSON and the Base64 protobuf path all behave as specified. On Windows the deploy steps were run directly in PowerShell (image names pinned via `ContainerRepository`); `deploy.sh` runs the same sequence on Linux/macOS.
-- No dead-letter queue; failed messages are nack+requeue indefinitely. Next: DLQ with retry limit.
+- Poison-message handling is implemented: retry with `x-retry-count`, then dead-letter to `meter.readings.dlq`.
 - Health/readiness probes exist on the **API**; the worker has no HTTP health (no web server). Next: lightweight worker liveness signal.
-- Unit tests cover the application logic; no automated **integration** test against real RabbitMQ/Postgres yet (manual `curl` + `psql` checklist above). Next: Testcontainers-based integration test.
+- Automated integration test exists (`WorkerPipelineIntegrationTests`) and validates RabbitMQ → worker → PostgreSQL idempotency using Testcontainers.
 - RabbitMQ/Postgres K8s volumes are ephemeral (acceptable per brief).
 - Projects target **.NET 8 (LTS)** rather than the scaffolded .NET 10, so they build/deploy on the installed SDK.
 
