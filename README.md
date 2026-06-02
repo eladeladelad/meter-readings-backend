@@ -280,3 +280,5 @@ Example sequence:
 - [Instructions.md](Instructions.md) — authoritative task spec  
 - [database/schema.sql](database/schema.sql)  
 - [deploy.sh](deploy.sh)
+- [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md) — key technical choices and trade-offs
+- [docs/TEST_PLAN.md](docs/TEST_PLAN.md) — automated + manual verification scenarios
