@@ -3,9 +3,9 @@ using MeterSystem.Shared.Models;
 
 namespace MeterSystem.Api.Application;
 
-public sealed class ReadingRequestValidator : IReadingRequestValidator
+public sealed class ReadingRequestValidator : IReadingMessageFactory<ReadingsRequest>
 {
-    public bool TryValidate(ReadingsRequest? request, out MeterReadingMessage? message, out string error)
+    public bool TryCreate(ReadingsRequest? request, out MeterReadingMessage? message, out string error)
     {
         message = null;
         error = string.Empty;

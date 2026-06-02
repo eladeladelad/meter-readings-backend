@@ -5,9 +5,9 @@ using MeterSystem.Shared.Models;
 
 namespace MeterSystem.Api.Infrastructure.Parsing;
 
-public sealed class ProtobufRawReadingsParser : IRawReadingsParser
+public sealed class ProtobufRawReadingsParser : IReadingMessageFactory<RawReadingsRequest>
 {
-    public bool TryParse(RawReadingsRequest? request, out MeterReadingMessage? message, out string error)
+    public bool TryCreate(RawReadingsRequest? request, out MeterReadingMessage? message, out string error)
     {
         message = null;
         error = string.Empty;

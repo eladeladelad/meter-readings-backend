@@ -11,11 +11,11 @@ public sealed class ProtobufRawReadingsParserTests
     private readonly ProtobufRawReadingsParser _parser = new();
 
     [Fact]
-    public void TryParse_SpecSample_DecodesToExpectedReadings()
+    public void TryCreate_SpecSample_DecodesToExpectedReadings()
     {
         var request = new RawReadingsRequest { MeterNumber = 12345, Data = SampleData };
 
-        var ok = _parser.TryParse(request, out var message, out var error);
+        var ok = _parser.TryCreate(request, out var message, out var error);
 
         Assert.True(ok, error);
         Assert.NotNull(message);
@@ -32,22 +32,22 @@ public sealed class ProtobufRawReadingsParserTests
     }
 
     [Fact]
-    public void TryParse_InvalidBase64_ReturnsFalse()
+    public void TryCreate_InvalidBase64_ReturnsFalse()
     {
         var request = new RawReadingsRequest { MeterNumber = 12345, Data = "not base64!!!" };
 
-        var ok = _parser.TryParse(request, out _, out var error);
+        var ok = _parser.TryCreate(request, out _, out var error);
 
         Assert.False(ok);
         Assert.Contains("Base64", error);
     }
 
     [Fact]
-    public void TryParse_NonPositiveMeter_ReturnsFalse()
+    public void TryCreate_NonPositiveMeter_ReturnsFalse()
     {
         var request = new RawReadingsRequest { MeterNumber = 0, Data = SampleData };
 
-        var ok = _parser.TryParse(request, out _, out var error);
+        var ok = _parser.TryCreate(request, out _, out var error);
 
         Assert.False(ok);
         Assert.Contains("meter_number", error);

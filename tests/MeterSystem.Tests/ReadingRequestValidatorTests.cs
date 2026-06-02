@@ -9,9 +9,9 @@ public sealed class ReadingRequestValidatorTests
     private readonly ReadingRequestValidator _validator = new();
 
     [Fact]
-    public void TryValidate_NullRequest_ReturnsFalse()
+    public void TryCreate_NullRequest_ReturnsFalse()
     {
-        var ok = _validator.TryValidate(null, out var message, out var error);
+        var ok = _validator.TryCreate(null, out var message, out var error);
 
         Assert.False(ok);
         Assert.Null(message);
@@ -21,7 +21,7 @@ public sealed class ReadingRequestValidatorTests
     [Theory]
     [InlineData(0)]
     [InlineData(-5)]
-    public void TryValidate_NonPositiveMeterNumber_ReturnsFalse(long meterNumber)
+    public void TryCreate_NonPositiveMeterNumber_ReturnsFalse(long meterNumber)
     {
         var request = new ReadingsRequest
         {
@@ -29,14 +29,14 @@ public sealed class ReadingRequestValidatorTests
             Readings = new Dictionary<string, double> { ["2026-03-18T10:15:00Z"] = 1.0 },
         };
 
-        var ok = _validator.TryValidate(request, out _, out var error);
+        var ok = _validator.TryCreate(request, out _, out var error);
 
         Assert.False(ok);
         Assert.Contains("meter_number", error);
     }
 
     [Fact]
-    public void TryValidate_EmptyReadings_ReturnsFalse()
+    public void TryCreate_EmptyReadings_ReturnsFalse()
     {
         var request = new ReadingsRequest
         {
@@ -44,14 +44,14 @@ public sealed class ReadingRequestValidatorTests
             Readings = new Dictionary<string, double>(),
         };
 
-        var ok = _validator.TryValidate(request, out _, out var error);
+        var ok = _validator.TryCreate(request, out _, out var error);
 
         Assert.False(ok);
         Assert.Contains("readings", error);
     }
 
     [Fact]
-    public void TryValidate_InvalidTimestamp_ReturnsFalse()
+    public void TryCreate_InvalidTimestamp_ReturnsFalse()
     {
         var request = new ReadingsRequest
         {
@@ -59,14 +59,14 @@ public sealed class ReadingRequestValidatorTests
             Readings = new Dictionary<string, double> { ["not-a-date"] = 1.0 },
         };
 
-        var ok = _validator.TryValidate(request, out _, out var error);
+        var ok = _validator.TryCreate(request, out _, out var error);
 
         Assert.False(ok);
         Assert.Contains("invalid timestamp", error);
     }
 
     [Fact]
-    public void TryValidate_ValidRequest_MapsAllReadingsAsUtc()
+    public void TryCreate_ValidRequest_MapsAllReadingsAsUtc()
     {
         var request = new ReadingsRequest
         {
@@ -78,7 +78,7 @@ public sealed class ReadingRequestValidatorTests
             },
         };
 
-        var ok = _validator.TryValidate(request, out var message, out var error);
+        var ok = _validator.TryCreate(request, out var message, out var error);
 
         Assert.True(ok);
         Assert.Equal(string.Empty, error);
@@ -89,7 +89,7 @@ public sealed class ReadingRequestValidatorTests
     }
 
     [Fact]
-    public void TryValidate_OutOfOrderTimestamps_PreservesAllEntries()
+    public void TryCreate_OutOfOrderTimestamps_PreservesAllEntries()
     {
         var request = new ReadingsRequest
         {
@@ -101,7 +101,7 @@ public sealed class ReadingRequestValidatorTests
             },
         };
 
-        var ok = _validator.TryValidate(request, out var message, out _);
+        var ok = _validator.TryCreate(request, out var message, out _);
 
         Assert.True(ok);
         Assert.Contains(message!.Readings, r => r.Value == 1.0);

@@ -10,7 +10,7 @@ var app = builder.Build();
 
 app.MapHealthChecks("/health");
 
-app.MapPost("/api/readings", async (ReadingsRequest? request, IngestReadingsService ingest, CancellationToken cancellationToken) =>
+app.MapPost("/api/readings", async (ReadingsRequest? request, IngestService<ReadingsRequest> ingest, CancellationToken cancellationToken) =>
 {
     var result = await ingest.IngestAsync(request, cancellationToken);
     return result.IsValid
@@ -18,7 +18,7 @@ app.MapPost("/api/readings", async (ReadingsRequest? request, IngestReadingsServ
         : Results.BadRequest(new { error = result.Error });
 });
 
-app.MapPost("/api/readings/raw", async (RawReadingsRequest? request, IngestRawReadingsService ingest, CancellationToken cancellationToken) =>
+app.MapPost("/api/readings/raw", async (RawReadingsRequest? request, IngestService<RawReadingsRequest> ingest, CancellationToken cancellationToken) =>
 {
     var result = await ingest.IngestAsync(request, cancellationToken);
     return result.IsValid

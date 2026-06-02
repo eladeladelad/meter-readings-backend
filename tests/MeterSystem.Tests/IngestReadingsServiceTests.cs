@@ -10,7 +10,7 @@ public sealed class IngestReadingsServiceTests
     public async Task IngestAsync_ValidRequest_PublishesAndAccepts()
     {
         var publisher = new FakeReadingPublisher();
-        var service = new IngestReadingsService(new ReadingRequestValidator(), publisher);
+        var service = new IngestService<ReadingsRequest>(new ReadingRequestValidator(), publisher);
 
         var request = new ReadingsRequest
         {
@@ -29,7 +29,7 @@ public sealed class IngestReadingsServiceTests
     public async Task IngestAsync_InvalidRequest_DoesNotPublish()
     {
         var publisher = new FakeReadingPublisher();
-        var service = new IngestReadingsService(new ReadingRequestValidator(), publisher);
+        var service = new IngestService<ReadingsRequest>(new ReadingRequestValidator(), publisher);
 
         var result = await service.IngestAsync(null, CancellationToken.None);
 
