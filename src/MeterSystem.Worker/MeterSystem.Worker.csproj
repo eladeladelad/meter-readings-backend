@@ -5,6 +5,7 @@
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <UserSecretsId>dotnet-MeterSystem.Worker-53409b6d-5493-4a20-a19c-480215ec62d0</UserSecretsId>
+        <ContainerRepository>metersystem-worker</ContainerRepository>
     </PropertyGroup>
 
     <ItemGroup>
