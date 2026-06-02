@@ -17,6 +17,7 @@ namespace MeterSystem.Tests;
 public sealed class WorkerPipelineIntegrationTests
 {
     private const string QueueName = "meter.readings.integration";
+    private const string DeadLetterQueueName = "meter.readings.integration.dlq";
     private const string SchemaSql = """
         CREATE TABLE IF NOT EXISTS meters (
             meter_id BIGINT GENERATED ALWAYS AS IDENTITY NOT NULL PRIMARY KEY,
@@ -75,7 +76,41 @@ public sealed class WorkerPipelineIntegrationTests
         await host.StopAsync(cancellation.Token);
     }
 
-    private static IHost BuildWorkerHost(string postgresConnectionString, string rabbitConnectionString)
+    [Fact]
+    public async Task Worker_InvalidPayload_IsDeadLetteredAfterRetryLimit()
+    {
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+
+        await using var postgres = new PostgreSqlBuilder()
+            .WithImage("postgres:18")
+            .WithDatabase("meters")
+            .WithUsername("postgres")
+            .WithPassword("postgres")
+            .Build();
+
+        await using var rabbit = new RabbitMqBuilder()
+            .WithImage("rabbitmq:3-management")
+            .Build();
+
+        await postgres.StartAsync(cancellation.Token);
+        await rabbit.StartAsync(cancellation.Token);
+        var rabbitConnectionString = rabbit.GetConnectionString();
+        await WaitForRabbitAsync(rabbitConnectionString, cancellation.Token);
+
+        await InitializeSchemaAsync(postgres.GetConnectionString(), cancellation.Token);
+
+        using var host = BuildWorkerHost(postgres.GetConnectionString(), rabbitConnectionString, maxRetryCount: 2);
+        await host.StartAsync(cancellation.Token);
+
+        await PublishRawAsync(rabbitConnectionString, "not-valid-json"u8.ToArray(), cancellation.Token);
+
+        var dlqCount = await WaitForQueueCountAsync(rabbitConnectionString, DeadLetterQueueName, expected: 1, cancellation.Token);
+        Assert.Equal(1, dlqCount);
+
+        await host.StopAsync(cancellation.Token);
+    }
+
+    private static IHost BuildWorkerHost(string postgresConnectionString, string rabbitConnectionString, int maxRetryCount = 3)
     {
         var amqp = new Uri(rabbitConnectionString);
         var userInfo = amqp.UserInfo.Split(':', 2);
@@ -89,8 +124,8 @@ public sealed class WorkerPipelineIntegrationTests
             ["RabbitMq:UserName"] = userName,
             ["RabbitMq:Password"] = password,
             ["RabbitMq:QueueName"] = QueueName,
-            ["RabbitMq:DeadLetterQueueName"] = $"{QueueName}.dlq",
-            ["RabbitMq:MaxRetryCount"] = "3",
+            ["RabbitMq:DeadLetterQueueName"] = DeadLetterQueueName,
+            ["RabbitMq:MaxRetryCount"] = maxRetryCount.ToString(),
             ["Postgres:ConnectionString"] = postgresConnectionString,
         };
 
@@ -133,6 +168,39 @@ public sealed class WorkerPipelineIntegrationTests
             cancellationToken: cancellationToken);
 
         var body = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(message));
+        await channel.BasicPublishAsync(
+            exchange: string.Empty,
+            routingKey: QueueName,
+            mandatory: false,
+            basicProperties: new BasicProperties { Persistent = true },
+            body: body,
+            cancellationToken: cancellationToken);
+    }
+
+    private static async Task PublishRawAsync(string rabbitConnectionString, byte[] body, CancellationToken cancellationToken)
+    {
+        var amqp = new Uri(rabbitConnectionString);
+        var userInfo = amqp.UserInfo.Split(':', 2);
+        var userName = userInfo.Length > 0 ? Uri.UnescapeDataString(userInfo[0]) : "guest";
+        var password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "guest";
+
+        var factory = new ConnectionFactory
+        {
+            HostName = amqp.Host,
+            Port = amqp.Port,
+            UserName = userName,
+            Password = password,
+        };
+
+        await using var connection = await factory.CreateConnectionAsync(cancellationToken);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
+        await channel.QueueDeclareAsync(
+            queue: QueueName,
+            durable: true,
+            exclusive: false,
+            autoDelete: false,
+            cancellationToken: cancellationToken);
+
         await channel.BasicPublishAsync(
             exchange: string.Empty,
             routingKey: QueueName,
@@ -188,6 +256,51 @@ public sealed class WorkerPipelineIntegrationTests
         }
 
         return await ReadCountAsync(connectionString, cancellationToken);
+    }
+
+    private static async Task<int> WaitForQueueCountAsync(
+        string rabbitConnectionString,
+        string queueName,
+        int expected,
+        CancellationToken cancellationToken)
+    {
+        var timeoutAt = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < timeoutAt)
+        {
+            var count = await ReadQueueCountAsync(rabbitConnectionString, queueName, cancellationToken);
+            if (count >= expected)
+            {
+                return count;
+            }
+
+            await Task.Delay(500, cancellationToken);
+        }
+
+        return await ReadQueueCountAsync(rabbitConnectionString, queueName, cancellationToken);
+    }
+
+    private static async Task<int> ReadQueueCountAsync(
+        string rabbitConnectionString,
+        string queueName,
+        CancellationToken cancellationToken)
+    {
+        var amqp = new Uri(rabbitConnectionString);
+        var userInfo = amqp.UserInfo.Split(':', 2);
+        var userName = userInfo.Length > 0 ? Uri.UnescapeDataString(userInfo[0]) : "guest";
+        var password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "guest";
+
+        var factory = new ConnectionFactory
+        {
+            HostName = amqp.Host,
+            Port = amqp.Port,
+            UserName = userName,
+            Password = password,
+        };
+
+        await using var connection = await factory.CreateConnectionAsync(cancellationToken);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
+        var result = await channel.QueueDeclarePassiveAsync(queueName, cancellationToken);
+        return Convert.ToInt32(result.MessageCount);
     }
 
     private static async Task<int> ReadCountAsync(string connectionString, CancellationToken cancellationToken)
