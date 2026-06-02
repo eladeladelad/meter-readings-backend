@@ -4,8 +4,11 @@ using MeterSystem.Shared.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddMeterSystemApi(builder.Configuration);
+builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+
+app.MapHealthChecks("/health");
 
 app.MapPost("/api/readings", async (ReadingsRequest? request, IngestReadingsService ingest, CancellationToken cancellationToken) =>
 {
